@@ -1,0 +1,16 @@
+# QEMU/KVM runner and OpenWrt image preparation container for VPN E2E tests.
+FROM debian:stable-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        busybox-static \
+        ca-certificates \
+        coreutils \
+        curl \
+        e2fsprogs \
+        fdisk \
+        gzip \
+        openssh-client \
+        qemu-system-x86 \
+        qemu-utils \
+    && rm -rf /var/lib/apt/lists/*

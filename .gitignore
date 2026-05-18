@@ -1,0 +1,6 @@
+.openwrt-build/
+.openwrt-build-e2e.sh
+tests/.artifacts/
+*.apk
+
+__pycache__/
