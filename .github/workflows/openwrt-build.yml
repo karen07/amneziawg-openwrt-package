@@ -1,0 +1,66 @@
+name: Build OpenWrt packages
+run-name: "OpenWrt ${{ github.event.inputs.openwrt_version || inputs.openwrt_version || github.ref_name }}"
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  pull_request:
+  workflow_call:
+    inputs:
+      openwrt_version:
+        required: true
+        type: string
+      package:
+        required: false
+        type: string
+        default: all
+      include:
+        required: false
+        type: string
+        default: "*"
+      exclude:
+        required: false
+        type: string
+        default: "microchipsw/lan969x"
+  workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: "OpenWrt version, for example 25.12.7 or SNAPSHOT"
+        required: true
+        type: string
+      package:
+        description: "Package to build, or all"
+        required: true
+        type: string
+        default: all
+      include:
+        description: "Include target/subtarget patterns, comma-separated"
+        required: false
+        type: string
+        default: "*"
+      exclude:
+        description: "Exclude target/subtarget patterns, comma-separated"
+        required: false
+        type: string
+        default: "microchipsw/lan969x"
+permissions:
+  contents: write
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh tests/offline.sh
+  build:
+    needs: offline-tests
+    uses: karen07/openwrt-package-ci/.github/workflows/openwrt-build.yml@main
+    with:
+      openwrt_version: ${{ github.event.inputs.openwrt_version || inputs.openwrt_version || (github.event_name == 'push' && github.ref_name) || '' }}
+      package: ${{ github.event.inputs.package || inputs.package || 'all' }}
+      include: ${{ github.event.inputs.include || inputs.include || (github.event_name == 'pull_request' && 'x86/64') || '*' }}
+      exclude: ${{ github.event.inputs.exclude || inputs.exclude || 'microchipsw/lan969x' }}
+      publish_release: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
