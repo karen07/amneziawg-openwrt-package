@@ -69,7 +69,20 @@ function buildSVGQRCode(data, code) {
 	try {
 		const svg = uqr.renderSVG(data, options);
 		code.style.opacity = '';
-		dom.content(code, Object.assign(E(svg), { style: 'width:100%;height:auto' }));
+		// uqr emits width/height without a viewBox, so an SVG wider than its
+		// container is clipped instead of scaled down. Add a viewBox and drop
+		// the fixed attributes so CSS width:100%;height:auto scales the code.
+		const el = E(svg);
+		const width = el.getAttribute('width');
+		const height = el.getAttribute('height');
+
+		if (width && height) {
+			el.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+			el.removeAttribute('width');
+			el.removeAttribute('height');
+		}
+
+		dom.content(code, Object.assign(el, { style: 'width:100%;height:auto' }));
 	} catch (e) {
 		console.warn('QR generation failed:', e);
 

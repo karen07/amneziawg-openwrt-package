@@ -1089,6 +1089,37 @@ def make_qr_generation_defensive(path: Path) -> None:
     body = ["\t" + line for line in lines[start_index : end_index + 1]]
     after = lines[end_index + 1 :]
 
+    qr_dom_old = (
+        "\t\tdom.content(code, Object.assign(E(svg), "
+        "{ style: 'width:100%;height:auto' }));\n"
+    )
+    qr_dom_matches = [
+        index for index, line in enumerate(body) if line == qr_dom_old
+    ]
+    if len(qr_dom_matches) != 1:
+        raise RuntimeError(
+            f"expected exactly one QR DOM marker in {path}, found {len(qr_dom_matches)}"
+        )
+
+    qr_dom_new = [
+        "\t\t// uqr emits width/height without a viewBox, so an SVG wider than its\n",
+        "\t\t// container is clipped instead of scaled down. Add a viewBox and drop\n",
+        "\t\t// the fixed attributes so CSS width:100%;height:auto scales the code.\n",
+        "\t\tconst el = E(svg);\n",
+        "\t\tconst width = el.getAttribute('width');\n",
+        "\t\tconst height = el.getAttribute('height');\n",
+        "\n",
+        "\t\tif (width && height) {\n",
+        "\t\t\tel.setAttribute('viewBox', '0 0 ' + width + ' ' + height);\n",
+        "\t\t\tel.removeAttribute('width');\n",
+        "\t\t\tel.removeAttribute('height');\n",
+        "\t\t}\n",
+        "\n",
+        "\t\tdom.content(code, Object.assign(el, { style: 'width:100%;height:auto' }));\n",
+    ]
+    qr_dom_index = qr_dom_matches[0]
+    body = body[:qr_dom_index] + qr_dom_new + body[qr_dom_index + 1 :]
+
     try_block = [
         "\n",
         "\t// Large configurations may exceed QR code size limits.\n",
