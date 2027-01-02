@@ -1,4 +1,6 @@
 #!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-2.0-only
+// AmneziaWG modifications: Copyright (C) 2026 Karen Khachatryan <karen0734@gmail.com>
 'use strict';
 
 import * as fs from 'fs';
@@ -153,7 +155,22 @@ function valid_keepalive(v) {
 		return false;
 	if (lc(v) == 'off')
 		return true;
-	return match(v, /^[0-9]{1,5}$/) && int(v) <= 65535;
+	let parts = split(v, '-');
+
+	if (length(parts) > 2)
+		return false;
+
+	for (let part in parts)
+		if (!match(part, /^0*[0-9]{1,5}$/))
+			return false;
+
+	if (int(parts[0]) > 65535)
+		return false;
+
+	if (length(parts) == 1)
+		return true;
+
+	return int(parts[1]) <= 65535 && int(parts[1]) >= int(parts[0]);
 }
 
 // awg resolves a port name through /etc/services; the digits go to the config
@@ -220,6 +237,59 @@ function proto_setup(proto) {
 	if (config.fwmark)
 		awg_config += sprintf('FwMark=%s\n', config.fwmark);
 
+	// AmneziaWG specific parameters
+	let awg_options = {
+		awg_jc: 'Jc',
+		awg_jmin: 'Jmin',
+		awg_jmax: 'Jmax',
+		awg_s1: 'S1',
+		awg_s2: 'S2',
+		awg_s3: 'S3',
+		awg_s4: 'S4',
+		awg_h1: 'H1',
+		awg_h2: 'H2',
+		awg_h3: 'H3',
+		awg_h4: 'H4',
+		awg_i1: 'I1',
+		awg_i2: 'I2',
+		awg_i3: 'I3',
+		awg_i4: 'I4',
+		awg_i5: 'I5',
+		awg_header_protection_key: 'HeaderProtectionKey',
+		awg_content_padding_addition: 'ContentPaddingAddition',
+		awg_rekey_after_time: 'RekeyAfterTime',
+		awg_rekey_timeout: 'RekeyTimeout',
+		awg_reject_after_time: 'RejectAfterTime',
+		awg_keepalive_timeout: 'KeepaliveTimeout',
+		awg_max_handshake_attempts: 'MaxHandshakeAttempts'
+	};
+
+	for (let awg_key, awg_name in awg_options) {
+		let awg_value = config[awg_key];
+
+		if (awg_value != null && awg_value != '')
+			awg_config += sprintf('%s=%s\n', awg_name, awg_value);
+	}
+
+	let awg_bool_options = {
+		awg_random_trailers: 'RandomTrailers',
+		awg_disable_cookies: 'DisableCookies'
+	};
+
+	for (let awg_bool_key, awg_bool_name in awg_bool_options) {
+		let awg_bool_value = config[awg_bool_key];
+
+		if (awg_bool_value == null || awg_bool_value == '')
+			continue;
+
+		awg_bool_value = lc(sprintf('%s', awg_bool_value));
+
+		if (awg_bool_value == '1' || awg_bool_value == 'on' || awg_bool_value == 'true' || awg_bool_value == 'yes' || awg_bool_value == 'enabled')
+			awg_config += sprintf('%s=1\n', awg_bool_name);
+		else if (awg_bool_value == '0' || awg_bool_value == 'off' || awg_bool_value == 'false' || awg_bool_value == 'no' || awg_bool_value == 'disabled')
+			awg_config += sprintf('%s=0\n', awg_bool_name);
+	}
+
 	let metric = int(config.metric);
 
 	let ipv4_routes = [];
@@ -227,7 +297,7 @@ function proto_setup(proto) {
 
 	for (let peer in config.peers) {
 		if (!valid_awg_key(peer.public_key)) {
-			warn_peer(iface, peer, 'the peer: the public key is not a AmneziaWG key');
+			warn_peer(iface, peer, 'the peer: the public key is not an AmneziaWG key');
 			continue;
 		}
 
@@ -238,7 +308,7 @@ function proto_setup(proto) {
 			if (valid_awg_key(peer.preshared_key))
 				awg_config += sprintf('PresharedKey=%s\n', peer.preshared_key);
 			else
-				warn_peer(iface, peer, 'PresharedKey: the value is not a AmneziaWG key');
+				warn_peer(iface, peer, 'PresharedKey: the value is not an AmneziaWG key');
 		}
 
 		if (peer.endpoint_host) {

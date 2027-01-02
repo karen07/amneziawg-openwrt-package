@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 . /lib/netifd/netifd-proto.sh
 
 [ -n "$1" ] && [ -n "$2" ] && [ -n "$4" ] || exit 1

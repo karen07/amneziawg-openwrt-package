@@ -1,5 +1,7 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# AmneziaWG modifications: Copyright (C) 2026 Karen Khachatryan <karen0734@gmail.com>
+#
+# SPDX-License-Identifier: GPL-2.0-only
 #
 # Copyright (C) 2026 Andy Chiang <AndyChiang_git@outlook.com>.
 # Copyright (C) 2018 Aleksandr V. Piskunov <aleksandr.v.piskunov@gmail.com>.
@@ -135,11 +137,13 @@ check_peer() {
 
 	if [ "$nohostroute" != 1 ] && [ "$handshake_check" = 1 ]; then
 		config_get persistent_keepalive "$cfg" persistent_keepalive 0
-		# If persistent_keepalive is not a number, set it to 0.
-		echo "$persistent_keepalive" | grep -qv '^[0-9]*$' && persistent_keepalive=0
-		# Strip leading zeros to ensure decimal interpretation in shell arithmetic.
-		persistent_keepalive=${persistent_keepalive#"${persistent_keepalive%%[!0]*}"}
-		persistent_keepalive=${persistent_keepalive:-0}
+		# AWG accepts a decimal interval or an inclusive range N-M.
+		# Use the maximum interval for the handshake expiry threshold.
+		# Invalid values and disabled keepalive are treated as zero.
+		persistent_keepalive=$(printf '%s\n' "$persistent_keepalive" | awk -F- '
+			NR == 1 && /^[0-9]+(-[0-9]+)?$/ && $1 + 0 <= 65535 &&
+			    $NF + 0 <= 65535 && $1 + 0 <= $NF + 0 { upper = $NF + 0 }
+			END { printf "%d\n", NR == 1 ? upper + 0 : 0 }')
 
 		if [ "$persistent_keepalive" != 0 ]; then
 			last_handshake=$(awg show "$IFACE" latest-handshakes | awk -v k="$public_key" '$1 == k { print $2 }')

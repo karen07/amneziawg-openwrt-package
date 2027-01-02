@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 if grep -q '/usr/bin/amneziawg_watchdog' /etc/crontabs/root 2>/dev/null; then
 	sed -i '\|/usr/bin/amneziawg_watchdog|d' /etc/crontabs/root
 	sections=$(uci show network | sed -n "/\.proto='amneziawg'$/s/^network\.\([^\.]*\)\.proto=.*/\1/p")
