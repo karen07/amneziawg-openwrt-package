@@ -3,11 +3,11 @@
 
 import * as fs from 'fs';
 
-const WG = '/usr/bin/wg';
-const WG_WATCHDOG = '/usr/bin/wireguard_watchdog';
+const AWG = '/usr/bin/awg';
+const AWG_WATCHDOG = '/usr/bin/amneziawg_watchdog';
 
 function watchdog_service(iface) {
-	return sprintf('wireguard_watchdog_%s', iface);
+	return sprintf('amneziawg_watchdog_%s', iface);
 }
 
 function watchdog_start(iface) {
@@ -15,7 +15,7 @@ function watchdog_start(iface) {
 		name: watchdog_service(iface),
 		instances: {
 			main: {
-				command: [ WG_WATCHDOG, iface ],
+				command: [ AWG_WATCHDOG, iface ],
 				respawn: [ '3600', '1', '10' ],
 				stdout: true,
 				stderr: true
@@ -41,8 +41,8 @@ function has_named_endpoint(peers) {
 	return false;
 }
 
-function wg_exists() {
-	return fs.access(WG, fs.F_OK);
+function awg_exists() {
+	return fs.access(AWG, fs.F_OK);
 }
 
 // The commands below run without a shell, so their errors reach the log.
@@ -56,7 +56,7 @@ function ensure_key_is_generated(cursor, section_name) {
 	let private_key = cursor.get('network', section_name, 'private_key');
 
 	if (!private_key || private_key == 'generate') {
-		let proc = fs.popen([ WG, 'genkey' ]);
+		let proc = fs.popen([ AWG, 'genkey' ]);
 		if (!proc)
 			return null;
 
@@ -96,7 +96,7 @@ function parse_address(addr) {
 
 function load_peers(cursor, iface) {
 	let peers = [];
-	let peer_type = sprintf('wireguard_%s', iface);
+	let peer_type = sprintf('amneziawg_%s', iface);
 
 	cursor.foreach('network', peer_type, (peer_section) => {
 		let disabled = peer_section.disabled;
@@ -112,7 +112,7 @@ function load_peers(cursor, iface) {
 		let peer_psk = peer_section.preshared_key;
 
 		if (!peer_key) {
-			warn('wireguard: ', iface, ', peer section ', peer_section['.name'], ': no public_key, skipping the peer\n');
+			warn('amneziawg: ', iface, ', peer section ', peer_section['.name'], ': no public_key, skipping the peer\n');
 			return;
 		}
 
@@ -133,19 +133,19 @@ function load_peers(cursor, iface) {
 	return peers;
 }
 
-const WG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
+const AWG_KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 
-// wg's config parser refuses the whole configuration for one bad value, so a
+// awg's config parser refuses the whole configuration for one bad value, so a
 // peer section that uci holds broken takes the interface down with it. Each
-// value is checked against wg's own grammar here, and a refused one costs its
+// value is checked against awg's own grammar here, and a refused one costs its
 // line instead of the tunnel. Every refusal is logged with the interface and
 // the peer's uci section, so the operator can find the offending section.
 function warn_peer(iface, peer, what) {
-	warn('wireguard: ', iface, ', peer ', peer.section, ' (', peer.public_key, '): omitting ', what, '\n');
+	warn('amneziawg: ', iface, ', peer ', peer.section, ' (', peer.public_key, '): omitting ', what, '\n');
 }
 
-function valid_wg_key(v) {
-	return type(v) == 'string' && match(v, WG_KEY_RE);
+function valid_awg_key(v) {
+	return type(v) == 'string' && match(v, AWG_KEY_RE);
 }
 
 function valid_keepalive(v) {
@@ -156,9 +156,9 @@ function valid_keepalive(v) {
 	return match(v, /^[0-9]{1,5}$/) && int(v) <= 65535;
 }
 
-// wg resolves a port name through /etc/services; the digits go to the config
-// as they are, because wg takes them either way and the config grammar wants a
-// number. Returns null for a port that wg would refuse.
+// awg resolves a port name through /etc/services; the digits go to the config
+// as they are, because awg takes them either way and the config grammar wants a
+// number. Returns null for a port that awg would refuse.
 function port_number(v) {
 	if (type(v) != 'string' || v == '')
 		return null;
@@ -178,7 +178,7 @@ function port_number(v) {
 	return null;
 }
 
-// An address literal goes to wg as it is. A name resolves through nslookup,
+// An address literal goes to awg as it is. A name resolves through nslookup,
 // the resolver busybox ships: ucode has no getaddrinfo, and the exit code
 // alone is not reliable across busybox versions, so the answer decides.
 function resolves(host) {
@@ -196,8 +196,8 @@ function resolves(host) {
 }
 
 function proto_setup(proto) {
-	if (!wg_exists()) {
-		warn('WireGuard tools not found at ', WG, '\n');
+	if (!awg_exists()) {
+		warn('AmneziaWG tools not found at ', AWG, '\n');
 		proto.setup_failed();
 		return;
 	}
@@ -206,19 +206,19 @@ function proto_setup(proto) {
 	let config = proto.config;
 
 	if (!link_exists(iface))
-		system([ 'ip', 'link', 'add', 'dev', iface, 'type', 'wireguard' ]);
+		system([ 'ip', 'link', 'add', 'dev', iface, 'type', 'amneziawg' ]);
 
 	if (config.mtu)
 		system([ 'ip', 'link', 'set', 'mtu', int(config.mtu), 'dev', iface ]);
 
-	let wg_config = '[Interface]\n';
-	wg_config += sprintf('PrivateKey=%s\n', config.private_key);
+	let awg_config = '[Interface]\n';
+	awg_config += sprintf('PrivateKey=%s\n', config.private_key);
 
 	if (config.listen_port)
-		wg_config += sprintf('ListenPort=%d\n', int(config.listen_port));
+		awg_config += sprintf('ListenPort=%d\n', int(config.listen_port));
 
 	if (config.fwmark)
-		wg_config += sprintf('FwMark=%s\n', config.fwmark);
+		awg_config += sprintf('FwMark=%s\n', config.fwmark);
 
 	let metric = int(config.metric);
 
@@ -226,19 +226,19 @@ function proto_setup(proto) {
 	let ipv6_routes = [];
 
 	for (let peer in config.peers) {
-		if (!valid_wg_key(peer.public_key)) {
-			warn_peer(iface, peer, 'the peer: the public key is not a WireGuard key');
+		if (!valid_awg_key(peer.public_key)) {
+			warn_peer(iface, peer, 'the peer: the public key is not a AmneziaWG key');
 			continue;
 		}
 
-		wg_config += '\n[Peer]\n';
-		wg_config += sprintf('PublicKey=%s\n', peer.public_key);
+		awg_config += '\n[Peer]\n';
+		awg_config += sprintf('PublicKey=%s\n', peer.public_key);
 
 		if (peer.preshared_key) {
-			if (valid_wg_key(peer.preshared_key))
-				wg_config += sprintf('PresharedKey=%s\n', peer.preshared_key);
+			if (valid_awg_key(peer.preshared_key))
+				awg_config += sprintf('PresharedKey=%s\n', peer.preshared_key);
 			else
-				warn_peer(iface, peer, 'PresharedKey: the value is not a WireGuard key');
+				warn_peer(iface, peer, 'PresharedKey: the value is not a AmneziaWG key');
 		}
 
 		if (peer.endpoint_host) {
@@ -251,13 +251,13 @@ function proto_setup(proto) {
 				let eph = peer.endpoint_host;
 				if (index(eph, ':') >= 0 && substr(eph, 0, 1) != '[')
 					eph = sprintf('[%s]', eph);
-				wg_config += sprintf('Endpoint=%s:%s\n', eph, port);
+				awg_config += sprintf('Endpoint=%s:%s\n', eph, port);
 			}
 		}
 
 		if (peer.allowed_ips) {
 			let allowed_list = to_array(peer.allowed_ips);
-			wg_config += sprintf('AllowedIPs=%s\n', join(', ', allowed_list));
+			awg_config += sprintf('AllowedIPs=%s\n', join(', ', allowed_list));
 
 			if (peer.route_allowed_ips) {
 				for (let allowed_ip in allowed_list) {
@@ -275,24 +275,24 @@ function proto_setup(proto) {
 
 		if (peer.persistent_keepalive) {
 			if (valid_keepalive(peer.persistent_keepalive))
-				wg_config += sprintf('PersistentKeepalive=%s\n', peer.persistent_keepalive);
+				awg_config += sprintf('PersistentKeepalive=%s\n', peer.persistent_keepalive);
 			else
 				warn_peer(iface, peer, sprintf('PersistentKeepalive: the value %s is neither 0-65535 nor off', peer.persistent_keepalive));
 		}
 	}
 
-	let wg_proc = fs.popen([ WG, 'syncconf', iface, '/dev/stdin' ], 'w');
-	if (!wg_proc) {
-		warn('Failed to run wg syncconf for ', iface, '\n');
+	let awg_proc = fs.popen([ AWG, 'syncconf', iface, '/dev/stdin' ], 'w');
+	if (!awg_proc) {
+		warn('Failed to run awg syncconf for ', iface, '\n');
 		proto.setup_failed();
 		return;
 	}
 
-	wg_proc.write(wg_config);
-	let wg_result = wg_proc.close();
+	awg_proc.write(awg_config);
+	let awg_result = awg_proc.close();
 
-	if (wg_result != 0) {
-		warn('wg syncconf failed for ', iface, '\n');
+	if (awg_result != 0) {
+		warn('awg syncconf failed for ', iface, '\n');
 		proto.setup_failed();
 		return;
 	}
@@ -337,7 +337,7 @@ function proto_setup(proto) {
 	}
 
 	if (config.nohostroute != '1') {
-		let endpoints_proc = fs.popen([ WG, 'show', iface, 'endpoints' ]);
+		let endpoints_proc = fs.popen([ AWG, 'show', iface, 'endpoints' ]);
 		if (endpoints_proc) {
 			let endpoints_data = endpoints_proc.read('all');
 			endpoints_proc.close();
@@ -388,7 +388,7 @@ netifd.add_proto({
 	available: true,
 	no_proto_task: true,
 	'renew-handler': true,
-	name: 'wireguard',
+	name: 'amneziawg',
 
 	config: function(ctx) {
 		return {

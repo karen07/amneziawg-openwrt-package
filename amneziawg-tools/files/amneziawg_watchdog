@@ -5,9 +5,9 @@
 # Copyright (C) 2018 Aleksandr V. Piskunov <aleksandr.v.piskunov@gmail.com>.
 # Copyright (C) 2015-2018 Jason A. Donenfeld <Jason@zx2c4.com>. All Rights Reserved.
 #
-# Periodically re-resolve endpoints for a single WireGuard interface.
+# Periodically re-resolve endpoints for a single AmneziaWG interface.
 #
-# Usage: wireguard_watchdog <interface>
+# Usage: amneziawg_watchdog <interface>
 #
 # Started per interface by the proto handler using procd when the interface
 # has "option watchdog '1'".
@@ -23,18 +23,18 @@
 # Per peer and per pass, with "ips" the answer of this pass:
 #   1. ips is empty                                  -> wait 10s, then try again
 #   2. prev empty, current endpoint is in ips        -> skip, prev = ips
-#   3. prev empty, current endpoint is not in ips    -> wg set, prev = ips if the new endpoint is in ips
-#   4. prev empty, no endpoint                       -> wg set, prev = ips if the new endpoint is in ips
+#   3. prev empty, current endpoint is not in ips    -> awg set, prev = ips if the new endpoint is in ips
+#   4. prev empty, no endpoint                       -> awg set, prev = ips if the new endpoint is in ips
 #   5. prev == ips                                   -> skip
 #   6. prev != ips, current endpoint is in ips       -> skip, prev = ips
-#   7. prev != ips, current endpoint is not in ips   -> wg set, prev = ips if the new endpoint is in ips
+#   7. prev != ips, current endpoint is not in ips   -> awg set, prev = ips if the new endpoint is in ips
 #   8. ips only has 0.0.0.0 or ::                    -> skip
 #   9. idle_seconds older than threshold             -> ifup if nohostroute != 1, persistent_keepalive is configured, handshake_check = 1
 #      and last_handshake > 0
-# After a wg set, prev is saved only if wg set succeeded and the endpoint read
-# back from wg is in ips. Otherwise prev is left alone and the next pass tries again.
-# In 3, 4 and 7, if nohostroute != 1, after wg set succeeded and the endpoint read
-# back from wg is in ips, rebuild the host routes.
+# After a awg set, prev is saved only if awg set succeeded and the endpoint read
+# back from awg is in ips. Otherwise prev is left alone and the next pass tries again.
+# In 3, 4 and 7, if nohostroute != 1, after awg set succeeded and the endpoint read
+# back from awg is in ips, rebuild the host routes.
 # In 2 and 6, if nohostroute != 1, when the current endpoint is in ips, rebuild the host routes.
 
 . /lib/functions.sh
@@ -54,9 +54,9 @@ lookup() {
 	nslookup "$1" 2>/dev/null | awk '/^Address:/ { if (++n > 1) print $2 }' | sort -u
 }
 
-# The address wg holds for the peer right now, without brackets and port.
+# The address awg holds for the peer right now, without brackets and port.
 current_ip() {
-	wg show "$IFACE" endpoints | awk -v k="$1" '
+	awg show "$IFACE" endpoints | awk -v k="$1" '
 		$1 == k {
 			e = $2
 			sub(/:[0-9]+$/, "", e)
@@ -71,10 +71,10 @@ check_ip() {
 
 	for ip in $2; do
 		[ "$ip" = "$1" ] || continue
-		if [ "$nohostroute" != 1 ] && ! wireguard_up_route "$IFACE" "$1" "$tunlink" "$cfg"; then
-			logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: failed to rebuild the endpoint $1 host routes, will retry next time"
+		if [ "$nohostroute" != 1 ] && ! amneziawg_up_route "$IFACE" "$1" "$tunlink" "$cfg"; then
+			logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: failed to rebuild the endpoint $1 host routes, will retry next time"
 			eval "prev_$cfg="
-			# Don't return 1 here, otherwise 2, 6 will reach the later wg set.
+			# Don't return 1 here, otherwise 2, 6 will reach the later awg set.
 			return 0
 		fi
 		eval "prev_$cfg=\"\$2\""
@@ -117,7 +117,7 @@ check_peer() {
 	config_get port "$cfg" endpoint_port 51820
 	[ -n "$public_key" ] && [ -n "$host" ] || return 0
 	# skip peers the proto handler refused or disabled
-	wg show "$IFACE" peers 2>/dev/null | grep -qxF "$public_key" || return 0
+	awg show "$IFACE" peers 2>/dev/null | grep -qxF "$public_key" || return 0
 
 	# skip IP addresses
 	echo "$host" | grep -q "${IPV4_REGEX}$" && return 0	# do not detect ip in 0.0.0.0.example.com
@@ -128,7 +128,7 @@ check_peer() {
 	if [ -z "$port_new" ]; then
 		# Log only once to avoid noise.
 		eval "failed=\$failed_$cfg"
-		[ -n "$failed" ] || logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: $host has invalid endpoint port: '$port', skipping"
+		[ -n "$failed" ] || logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: $host has invalid endpoint port: '$port', skipping"
 		eval "failed_$cfg=1"
 		return
 	fi
@@ -142,7 +142,7 @@ check_peer() {
 		persistent_keepalive=${persistent_keepalive:-0}
 
 		if [ "$persistent_keepalive" != 0 ]; then
-			last_handshake=$(wg show "$IFACE" latest-handshakes | awk -v k="$public_key" '$1 == k { print $2 }')
+			last_handshake=$(awg show "$IFACE" latest-handshakes | awk -v k="$public_key" '$1 == k { print $2 }')
 			last_handshake=${last_handshake:-0}
 			idle_seconds=$(($(date +%s)-last_handshake))
 			threshold=$((120 + persistent_keepalive))
@@ -150,7 +150,7 @@ check_peer() {
 			# last_handshake being 0 means the peer has never successfully completed a handshake.
 			# This could indicate a configuration issue, in which case ifup may not be able to recover it.
 			if [ "$last_handshake" -gt 0 ] && [ "$idle_seconds" -gt "$threshold" ]; then
-				logger -t wireguard_watchdog "$IFACE: peer $cfg: endpoint $host:$port no handshake for over $threshold seconds, restart the interface in an attempt to restore the tunnel"
+				logger -t amneziawg_watchdog "$IFACE: peer $cfg: endpoint $host:$port no handshake for over $threshold seconds, restart the interface in an attempt to restore the tunnel"
 				ifup "$IFACE"
 			fi
 		fi
@@ -162,7 +162,7 @@ check_peer() {
 		retry=1
 		# Log only once to avoid noise.
 		eval "failed=\$failed_$cfg"
-		[ -n "$failed" ] || logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: $host does not resolve, keeping the current endpoint"
+		[ -n "$failed" ] || logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: $host does not resolve, keeping the current endpoint"
 		eval "failed_$cfg=1"
 		return 0
 	fi
@@ -172,7 +172,7 @@ check_peer() {
 	if ! echo "$ips" | grep -qvxE '0\.0\.0\.0|::'; then
 		# Log only once to avoid noise.
 		eval "failed=\$blocked_$cfg"
-		[ -n "$failed" ] || logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: $host resolves only to 0.0.0.0 or :: (blocked?), keeping the current endpoint"
+		[ -n "$failed" ] || logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: $host resolves only to 0.0.0.0 or :: (blocked?), keeping the current endpoint"
 		eval "blocked_$cfg=1"
 		return
 	fi
@@ -191,13 +191,13 @@ check_peer() {
 	[ -n "$cur" ] && check_ip "$cur" "$ips" && return 0
 
 	# 3, 4, 7: update endpoint
-	if wg set "$IFACE" peer "$public_key" endpoint "$host:$port_new"; then
-		logger -t wireguard_watchdog "$IFACE: peer $cfg: endpoint set to $host:$port_new (old IP: ${cur:-none}, new IP: $(echo $ips))"
+	if awg set "$IFACE" peer "$public_key" endpoint "$host:$port_new"; then
+		logger -t amneziawg_watchdog "$IFACE: peer $cfg: endpoint set to $host:$port_new (old IP: ${cur:-none}, new IP: $(echo $ips))"
 		cur=$(current_ip "$public_key")
 		[ -n "$cur" ] && check_ip "$cur" "$ips" && return 0
-		logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: wg failed to resolve $host or got a different result than the watchdog, will retry next time"
+		logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: awg failed to resolve $host or got a different result than the watchdog, will retry next time"
 	else
-		logger -p user.warn -t wireguard_watchdog "$IFACE: peer $cfg: wg set endpoint $host:$port_new failed"
+		logger -p user.warn -t amneziawg_watchdog "$IFACE: peer $cfg: awg set endpoint $host:$port_new failed"
 	fi
 }
 
@@ -218,7 +218,7 @@ wait $!
 
 while :; do
 	retry=
-	config_foreach check_peer "wireguard_$IFACE"
+	config_foreach check_peer "amneziawg_$IFACE"
 	delay=${retry:+10}
 	sleep "${delay:-$interval}" &
 	wait $!
